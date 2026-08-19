@@ -1,0 +1,733 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Simulador: Diagrama Entidade-Relacionamento (DER)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;700;800;900&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Poppins', sans-serif;
+            background-color: #F8F8F8;
+        }
+        /* Cores */
+        .bg-brand-primary { background-color: #8a0538; }
+        .text-brand-primary { color: #8a0538; }
+        .bg-brand-accent { background-color: #ff0040; }
+        .text-brand-accent { color: #ff0040; }
+        .border-brand-accent { border-color: #ff0040; }
+        .bg-brand-secondary { background-color: #9654ff; }
+        .text-brand-secondary { color: #9654ff; }
+        .border-brand-secondary { border-color: #9654ff; }
+        .bg-complementary-3 { background-color: #00ABAC; }
+
+        /* Fontes */
+        .title-main { font-weight: 900; text-transform: uppercase; }
+        .title-section { font-weight: 800; text-transform: uppercase; }
+        .info-highlight { font-weight: 400; text-transform: uppercase; }
+        .text-body { font-weight: 400; }
+
+        /* Componentes DER */
+        #der-canvas {
+            position: relative;
+            background-color: #f9fafb; /* gray-50 */
+            background-image:
+                linear-gradient(rgba(209, 213, 219, 0.5) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(209, 213, 219, 0.5) 1px, transparent 1px);
+            background-size: 20px 20px;
+            overflow: hidden;
+            width: 100%;
+            height: 70vh;
+        }
+
+        .entity {
+            position: absolute;
+            cursor: grab;
+            border: 2px solid #6D64AE;
+            background-color: white;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            transition: box-shadow 0.2s, border-color 0.2s;
+            z-index: 10;
+            min-width: 200px;
+        }
+
+        .entity.selected {
+            border-color: #ff0040;
+            box-shadow: 0 0 0 4px #ff004060;
+            z-index: 20;
+        }
+
+        .entity:active {
+            cursor: grabbing;
+        }
+        .entity-title {
+            background-color: #f3e8ff; /* secondary-light */
+            border-bottom: 2px solid #d8b4fe; /* secondary-lighter */
+        }
+        .attribute-item::before {
+            content: '⚪';
+            margin-right: 8px;
+        }
+        .attribute-item.is-pk::before {
+            content: '⚫';
+        }
+
+        #relationship-svg {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 5;
+        }
+        
+        .connector-line {
+            stroke: #6D64AE;
+            stroke-width: 2;
+        }
+
+        .relationship-diamond {
+            fill: white;
+            stroke: #ff0040;
+            stroke-width: 2;
+            cursor: pointer;
+            pointer-events: all;
+            transition: all 0.2s;
+        }
+        .relationship-diamond:hover, .relationship-diamond.selected {
+            stroke: #00ABAC;
+            stroke-width: 3px;
+            transform-origin: center;
+            transform: scale(1.1);
+        }
+        .relationship-verb {
+            font-family: 'Poppins', sans-serif;
+            font-size: 12px;
+            fill: #ff0040;
+            pointer-events: none;
+        }
+
+        .cardinality-text {
+            font-family: monospace;
+            font-size: 14px;
+            fill: #8a0538;
+            font-weight: bold;
+        }
+        
+        /* Modal */
+        .modal-overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background-color: rgba(0,0,0,0.5); display: flex; justify-content: center;
+            align-items: center; z-index: 50; opacity: 0; pointer-events: none;
+            transition: opacity 0.3s ease;
+        }
+        .modal-overlay.show { opacity: 1; pointer-events: auto; }
+        .modal-content {
+            background: white; padding: 2rem; border-radius: 1rem;
+            transform: scale(0.9); transition: transform 0.3s ease;
+        }
+        .modal-overlay.show .modal-content { transform: scale(1); }
+    </style>
+</head>
+<body class="text-gray-800">
+
+    <div class="container mx-auto p-4 md:p-8">
+
+        <header class="text-center mb-10">
+            <h1 class="title-main text-3xl md-text-5xl mb-2 text-brand-primary">Simulador Interativo</h1>
+            <h2 class="text-body text-xl md-text-2xl text-brand-secondary">Diagrama Entidade-Relacionamento</h2>
+        </header>
+
+        <main class="bg-white shadow-xl p-6 md:p-8 rounded-2xl border-2 border-gray-200/50">
+            <!-- PAINEL SUPERIOR DE CONTROLES E FEEDBACK -->
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-8">
+                <!-- Coluna de Ferramentas -->
+                <div>
+                    <h3 class="title-section text-xl text-brand-accent mb-4">Ferramentas de Modelagem</h3>
+                    <div class="space-y-4">
+                        <div>
+                            <label class="info-highlight text-sm text-gray-600">1. Adicionar Entidade</label>
+                            <div class="flex gap-2 mt-1">
+                                <input id="entity-name-input" type="text" placeholder="Nome da Entidade" class="w-full bg-gray-100 p-2 rounded-lg border-2 focus:border-brand-secondary outline-none transition uppercase">
+                                <button id="add-entity-btn" class="bg-brand-secondary text-white font-bold p-2 rounded-lg">Criar</button>
+                            </div>
+                        </div>
+                        <div>
+                            <label class="info-highlight text-sm text-gray-600">2. Adicionar Atributo</label>
+                            <input id="attribute-name-input" type="text" placeholder="Selecione uma entidade..." class="w-full bg-gray-100 p-2 rounded-lg border-2 focus:border-brand-accent outline-none transition mt-1 lowercase" disabled>
+                            <p id="attribute-helper" class="text-xs text-gray-500 mt-1 h-4"></p>
+                        </div>
+                        <div>
+                            <label class="info-highlight text-sm text-gray-600">3. Ações no Diagrama</label>
+                             <div class="grid grid-cols-2 gap-2 mt-1">
+                                <button id="create-relationship-btn" class="w-full bg-brand-accent text-white font-bold p-2 rounded-lg text-sm transition-colors disabled:bg-gray-400 disabled:cursor-not-allowed" disabled> Ligar Entidades </button>
+                                <button id="delete-btn" class="w-full bg-red-500 hover:bg-red-600 text-white font-bold p-2 rounded-lg text-sm transition-colors disabled:bg-gray-400 disabled:cursor-not-allowed" disabled> Remover Item </button>
+                                <button id="clear-diagram-btn" class="col-span-2 w-full bg-gray-500 hover:bg-gray-600 text-white font-bold p-2 rounded-lg text-sm"> Reiniciar Diagrama </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <!-- Coluna de Dicas e Missão -->
+                <div>
+                    <h3 class="title-section text-xl text-brand-primary mb-4">Dicas e Missão</h3>
+                    <div id="mission-container" class="bg-gray-50 h-full p-4 rounded-lg text-sm text-gray-600 space-y-2 min-h-[200px]">
+                        <!-- Conteúdo das dicas e missão -->
+                    </div>
+                </div>
+            </div>
+            
+             <div class="border-t-2 border-gray-200 pt-6">
+                <div id="realtime-description-container" class="mb-8">
+                    <h3 class="title-section text-lg text-brand-primary mb-2">Seu Diagrama Descrito em Palavras</h3>
+                     <div id="realtime-description" class="bg-gray-50 p-4 rounded-lg text-sm text-gray-700 space-y-2 min-h-[100px]">
+                        <!-- Descrição em tempo real -->
+                     </div>
+                 </div>
+                
+                 <div id="validation-feedback-container" class="mb-8">
+                    <!-- Feedback da validação aparecerá aqui -->
+                 </div>
+
+                <div class="flex justify-between items-center mb-4">
+                    <h3 class="title-section text-xl text-brand-secondary text-center">Seu Diagrama Visual</h3>
+                    <button id="validate-btn" class="bg-complementary-3 text-white font-bold py-2 px-6 rounded-lg uppercase text-sm">Validar DER</button>
+                </div>
+                 <div id="der-canvas" class="rounded-lg border-2 border-gray-200">
+                    <svg id="relationship-svg"></svg>
+                    <!-- Entidades serão adicionadas aqui -->
+                 </div>
+             </div>
+        </main>
+    </div>
+
+    <!-- Modal de Cardinalidade -->
+    <div id="cardinality-modal" class="modal-overlay">
+        <div class="modal-content">
+            <h3 class="title-section text-xl text-brand-primary mb-4">Definir Relacionamento</h3>
+            <div class="space-y-4">
+                 <div>
+                    <label class="font-bold text-gray-700">Verbo do Relacionamento</label>
+                    <input id="modal-verb-input" type="text" placeholder="Ex: faz, contém..." class="w-full mt-1 p-2 border rounded lowercase">
+                </div>
+                <div>
+                    <label id="modal-entity1-label" class="font-bold text-gray-700"></label>
+                    <select id="modal-card1-select" class="w-full mt-1 p-2 border rounded">
+                        <option value="1,1">1,1 (Um e somente um)</option>
+                        <option value="0,1">0,1 (Zero ou um)</option>
+                        <option value="1,n">1,n (Um ou muitos)</option>
+                        <option value="0,n">0,n (Zero ou muitos)</option>
+                    </select>
+                </div>
+                <div>
+                    <label id="modal-entity2-label" class="font-bold text-gray-700"></label>
+                    <select id="modal-card2-select" class="w-full mt-1 p-2 border rounded">
+                        <option value="1,1">1,1 (Um e somente um)</option>
+                        <option value="0,1">0,1 (Zero ou um)</option>
+                        <option value="1,n">1,n (Um ou muitos)</option>
+                        <option value="0,n">0,n (Zero ou muitos)</option>
+                    </select>
+                </div>
+            </div>
+            <div class="mt-6 flex justify-end gap-2">
+                <button id="modal-cancel-btn" class="bg-gray-300 text-gray-800 font-bold p-2 rounded-lg">Cancelar</button>
+                <button id="modal-confirm-btn" class="bg-brand-secondary text-white font-bold p-2 rounded-lg">Confirmar</button>
+            </div>
+        </div>
+    </div>
+
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    // --- MODELO DE DADOS (Estado da Aplicação) ---
+    let model = {
+        entities: {},
+        relationships: []
+    };
+    let selectedEntities = [];
+    let activeDraggedEntity = null;
+    let selectedItemId = null;
+    let dragOffsetX, dragOffsetY;
+
+    // --- ELEMENTOS DO DOM ---
+    const canvas = document.getElementById('der-canvas');
+    const entityNameInput = document.getElementById('entity-name-input');
+    const addEntityBtn = document.getElementById('add-entity-btn');
+    const attributeNameInput = document.getElementById('attribute-name-input');
+    const attributeHelper = document.getElementById('attribute-helper');
+    const createRelationshipBtn = document.getElementById('create-relationship-btn');
+    const deleteBtn = document.getElementById('delete-btn');
+    const validateBtn = document.getElementById('validate-btn');
+    const missionContainer = document.getElementById('mission-container');
+    const validationFeedbackContainer = document.getElementById('validation-feedback-container');
+    const relationshipSvg = document.getElementById('relationship-svg');
+    const cardinalityModal = document.getElementById('cardinality-modal');
+    const clearDiagramBtn = document.getElementById('clear-diagram-btn');
+    const realtimeDescription = document.getElementById('realtime-description');
+
+    // --- LÓGICA DE RENDERIZAÇÃO ---
+    function render() {
+        canvas.querySelectorAll('.entity').forEach(e => e.remove());
+        relationshipSvg.innerHTML = '';
+        
+        for (const id in model.entities) {
+            renderEntity(model.entities[id]);
+        }
+        model.relationships.forEach(renderRelationship);
+        
+        updateControls();
+        updateRealtimeDescription();
+    }
+
+    function renderEntity(entity) {
+        const entityDiv = document.createElement('div');
+        entityDiv.id = entity.id;
+        entityDiv.className = 'entity rounded-lg';
+        entityDiv.style.left = `${entity.x}px`;
+        entityDiv.style.top = `${entity.y}px`;
+        
+        if (selectedEntities.includes(entity.id) || selectedItemId === entity.id) {
+            entityDiv.classList.add('selected');
+        }
+
+        let attributesHTML = entity.attributes.map(attr => 
+            `<li class="attribute-item text-sm font-mono ${attr.isPK ? 'is-pk font-bold' : ''}">${attr.name}</li>`
+        ).join('');
+        if(entity.attributes.length === 0) {
+            attributesHTML = '<li class="text-xs text-gray-400 italic">Sem atributos</li>';
+        }
+
+        entityDiv.innerHTML = `
+            <div class="entity-title text-center font-bold text-brand-secondary p-2 rounded-t-lg">${entity.name}</div>
+            <ul class="p-3 space-y-1">${attributesHTML}</ul>`;
+        
+        entityDiv.addEventListener('mousedown', onDragStart);
+        entityDiv.addEventListener('click', onEntityClick);
+        canvas.appendChild(entityDiv);
+    }
+
+    function renderRelationship(rel) {
+        const el1 = document.getElementById(rel.from);
+        const el2 = document.getElementById(rel.to);
+        if (!el1 || !el2) return;
+
+        const p1 = getEntityCenter(el1);
+        const p2 = getEntityCenter(el2);
+        const midPoint = { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 };
+        const DIAMOND_SIZE = 45;
+
+        const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+
+        g.appendChild(createSvgElement('line', { x1: p1.x, y1: p1.y, x2: midPoint.x, y2: midPoint.y, class: 'connector-line' }));
+        g.appendChild(createSvgElement('line', { x1: midPoint.x, y1: midPoint.y, x2: p2.x, y2: p2.y, class: 'connector-line' }));
+
+        const points = `${midPoint.x},${midPoint.y - DIAMOND_SIZE} ${midPoint.x + DIAMOND_SIZE},${midPoint.y} ${midPoint.x},${midPoint.y + DIAMOND_SIZE} ${midPoint.x - DIAMOND_SIZE},${midPoint.y}`;
+        const diamond = createSvgElement('polygon', { points, class: 'relationship-diamond' });
+        if (rel.id === selectedItemId) {
+            diamond.classList.add('selected');
+        }
+        diamond.dataset.relId = rel.id;
+        diamond.addEventListener('click', onRelationshipClick);
+        g.appendChild(diamond);
+
+        g.appendChild(createSvgElement('text', { x: midPoint.x, y: midPoint.y, 'text-anchor': 'middle', 'dominant-baseline': 'middle', class: 'relationship-verb', textContent: rel.verb }));
+
+        g.appendChild(createCardinalityText(rel.cardFrom, p1, midPoint, el1));
+        g.appendChild(createCardinalityText(rel.cardTo, p2, midPoint, el2));
+
+        relationshipSvg.appendChild(g);
+    }
+    
+    function createSvgElement(tag, attrs) {
+        const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+        for (const key in attrs) {
+            if (key === 'textContent') el.textContent = attrs[key];
+            else el.setAttribute(key, attrs[key]);
+        }
+        return el;
+    }
+
+    function createCardinalityText(text, point, midPoint, element) {
+        const offset = 25;
+        let dx = midPoint.x - point.x;
+        let dy = midPoint.y - point.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        
+        if (dist === 0) return createSvgElement('text', {});
+
+        const unitDx = dx / dist;
+        const unitDy = dy / dist;
+
+        const textX = point.x + unitDx * (element.clientWidth / 2 + offset);
+        const textY = point.y + unitDy * (element.clientHeight / 2 + offset);
+
+        return createSvgElement('text', {
+            x: textX, y: textY,
+            'text-anchor': 'middle', 'dominant-baseline': 'middle',
+            class: 'cardinality-text', textContent: `(${text})`
+        });
+    }
+
+    function updateControls() {
+        const singleSelectedEntity = selectedEntities.length === 1;
+        attributeNameInput.disabled = !singleSelectedEntity;
+        if (singleSelectedEntity) {
+            const entityName = model.entities[selectedEntities[0]].name;
+            attributeNameInput.placeholder = `Atributo para ${entityName}...`;
+            attributeHelper.textContent = `Pressione Enter para adicionar.`;
+        } else {
+            attributeNameInput.placeholder = 'Selecione uma entidade...';
+            attributeHelper.textContent = '';
+        }
+        createRelationshipBtn.disabled = selectedEntities.length !== 2;
+        deleteBtn.disabled = !selectedItemId && selectedEntities.length === 0;
+    }
+
+    function addEntity(name, attributes, x, y) {
+        const entityName = name || entityNameInput.value.trim().toUpperCase();
+        if(!entityName || model.entities[`entity-${entityName.replace(/\s+/g, '-')}`]) return;
+        const id = `entity-${entityName.replace(/\s+/g, '-')}`;
+        model.entities[id] = { id, name: entityName, attributes: attributes || [], x, y };
+        entityNameInput.value = '';
+        render();
+    }
+
+    function addAttribute(event) {
+        if (event.key !== 'Enter' || selectedEntities.length !== 1) return;
+        let name = attributeNameInput.value.trim().toLowerCase();
+        if (!name) return;
+        const entityId = selectedEntities[0];
+        const isPK = name.includes('(pk)');
+        name = name.replace(/\(pk\)/g, '').trim();
+        if (!name) return;
+        model.entities[entityId].attributes.push({ name, isPK });
+        attributeNameInput.value = '';
+        render();
+    }
+
+    function onEntityClick(event) {
+        const id = event.currentTarget.id;
+        selectedItemId = null;
+        const index = selectedEntities.indexOf(id);
+        if (index > -1) {
+            selectedEntities.splice(index, 1);
+            selectedItemId = null;
+        } else {
+            if (selectedEntities.length < 2) {
+                selectedEntities.push(id);
+            } else { 
+                selectedEntities.shift();
+                selectedEntities.push(id); 
+            }
+            selectedItemId = id;
+        }
+        render();
+    }
+    
+    function onRelationshipClick(event) {
+        const relId = event.target.dataset.relId;
+        selectedEntities = [];
+        if (selectedItemId === relId) {
+            const relToEdit = model.relationships.find(r => r.id === relId);
+            if (relToEdit) openCardinalityModal(relToEdit);
+        } else {
+            selectedItemId = relId;
+            render();
+        }
+    }
+    
+    function openCardinalityModal(relToEdit = null) {
+        let id1, id2;
+        const verbInput = document.getElementById('modal-verb-input');
+
+        if (relToEdit) {
+            id1 = relToEdit.from;
+            id2 = relToEdit.to;
+            verbInput.value = relToEdit.verb;
+            document.getElementById('modal-card1-select').value = relToEdit.cardFrom;
+            document.getElementById('modal-card2-select').value = relToEdit.cardTo;
+            cardinalityModal.dataset.editingRelId = relToEdit.id;
+        } else {
+            if (selectedEntities.length !== 2) return;
+            [id1, id2] = selectedEntities;
+            verbInput.value = suggestVerb(model.entities[id1].name, model.entities[id2].name);
+            document.getElementById('modal-card1-select').value = "1,1";
+            document.getElementById('modal-card2-select').value = "1,1";
+            delete cardinalityModal.dataset.editingRelId;
+        }
+
+        document.getElementById('modal-entity1-label').textContent = model.entities[id1].name;
+        document.getElementById('modal-entity2-label').textContent = model.entities[id2].name;
+        cardinalityModal.dataset.id1 = id1;
+        cardinalityModal.dataset.id2 = id2;
+        cardinalityModal.classList.add('show');
+    }
+    
+    function confirmCardinality() {
+        const editingRelId = cardinalityModal.dataset.editingRelId;
+        const verb = document.getElementById('modal-verb-input').value.trim();
+        const card1 = document.getElementById('modal-card1-select').value;
+        const card2 = document.getElementById('modal-card2-select').value;
+        if (!verb) return;
+
+        if (editingRelId) {
+            const rel = model.relationships.find(r => r.id === editingRelId);
+            if(rel) { rel.verb = verb; rel.cardFrom = card1; rel.cardTo = card2; }
+        } else {
+            const [id1, id2] = [cardinalityModal.dataset.id1, cardinalityModal.dataset.id2];
+            const relId = `rel-${Date.now()}`;
+            model.relationships.push({ id: relId, from: id1, to: id2, verb, cardFrom: card1, cardTo: card2 });
+            selectedEntities = [];
+        }
+        closeCardinalityModal();
+        selectedItemId = null;
+        render();
+    }
+
+    function closeCardinalityModal() {
+        cardinalityModal.classList.remove('show');
+    }
+
+    function deleteSelectedItem() {
+        if(selectedItemId) {
+             if (model.relationships.some(r => r.id === selectedItemId)) {
+                 model.relationships = model.relationships.filter(r => r.id !== selectedItemId);
+             } else if (model.entities[selectedItemId]) {
+                 delete model.entities[selectedItemId];
+                 model.relationships = model.relationships.filter(r => r.from !== selectedItemId && r.to !== selectedItemId);
+             }
+            selectedItemId = null;
+            selectedEntities = [];
+        }
+        render();
+    }
+    
+    function suggestVerb(name1, name2) {
+        const pair = [name1, name2].sort().join(',');
+        const suggestions = {
+            'CLIENTE,PEDIDO': 'faz',
+            'PEDIDO,PRODUTO': 'contém',
+            'FORNECEDOR,PRODUTO': 'fornece'
+        };
+        return suggestions[pair] || 'se relaciona';
+    }
+
+    function translateCardinality(card) {
+        const map = {
+            '1,1': 'um e somente um',
+            '0,1': 'zero ou um',
+            '1,n': 'um ou muitos',
+            '0,n': 'zero ou muitos'
+        };
+        return map[card] || card;
+    }
+
+    function updateRealtimeDescription() {
+        let html = '';
+        if (Object.keys(model.entities).length <= 2 && model.relationships.length === 0) {
+            html = '<p class="text-gray-400 italic">Seu diagrama está no estado inicial. Crie as novas entidades e os relacionamentos.</p>';
+        } else {
+            Object.values(model.entities).forEach(e => {
+                html += `<p>• Existe uma entidade <strong>${e.name}</strong>`;
+                if (e.attributes.length > 0) {
+                    html += ` com: ${e.attributes.map(a => `<span class="font-mono">${a.name}${a.isPK ? '(PK)' : ''}</span>`).join(', ')}.`;
+                } else {
+                    html += ` sem atributos definidos.`;
+                }
+                html += '</p>';
+            });
+
+            model.relationships.forEach(r => {
+                const e1 = model.entities[r.from];
+                const e2 = model.entities[r.to];
+                if (e1 && e2) {
+                    const part1 = `Um(a) <strong>${e1.name}</strong> ${r.verb} <strong>${translateCardinality(r.cardTo)}</strong> ${e2.name.toLowerCase()}(s).`;
+                    const part2 = `Por sua vez, um(a) <strong>${e2.name}</strong> está associado(a) a <strong>${translateCardinality(r.cardFrom)}</strong> ${e1.name.toLowerCase()}(s).`;
+                    html += `<p>• ${part1} ${part2}</p>`;
+                }
+            });
+        }
+        realtimeDescription.innerHTML = html;
+    }
+    
+    function validateDER() {
+        let feedback = '';
+        const solution = {
+            entities: ['CLIENTE', 'PEDIDO', 'PRODUTO', 'FORNECEDOR'],
+            relationships: [
+                { entities: ['CLIENTE', 'PEDIDO'], cards: ['1,1', '0,n'], verb: 'faz' },
+                { entities: ['PEDIDO', 'PRODUTO'], cards: ['0,n', '1,n'], verb: 'contém' },
+                { entities: ['PRODUTO', 'FORNECEDOR'], cards: ['1,n', '1,n'], verb: 'fornece' }
+            ]
+        };
+
+        const userEntityNames = Object.values(model.entities).map(e => e.name);
+        
+        let entitiesOk = true;
+        solution.entities.forEach(sEntity => {
+            if (!userEntityNames.includes(sEntity)) {
+                feedback += `<p class="text-red-500">✖ Falta a entidade <strong>${sEntity}</strong>.</p>`;
+                entitiesOk = false;
+            }
+        });
+        if(entitiesOk && userEntityNames.length === solution.entities.length) {
+            feedback += '<p class="text-green-600">✔ Todas as entidades necessárias foram criadas.</p>';
+        } else if (entitiesOk) {
+             feedback += '<p class="text-yellow-600">✔ Entidades necessárias criadas, mas há entidades extras.</p>';
+        }
+
+        if (!entitiesOk) {
+            validationFeedbackContainer.innerHTML = `<div class="bg-red-50 p-4 rounded-lg">${feedback}</div>`;
+            return;
+        }
+
+        solution.relationships.forEach(sRel => {
+            const foundRel = model.relationships.find(uRel => {
+                const uRelEntities = [model.entities[uRel.from]?.name, model.entities[uRel.to]?.name];
+                return uRelEntities.includes(sRel.entities[0]) && uRelEntities.includes(sRel.entities[1]);
+            });
+
+            if (foundRel) {
+                const e1 = model.entities[foundRel.from];
+                const e2 = model.entities[foundRel.to];
+                let hasAttributeError = false;
+
+                [e1, e2].forEach(entity => {
+                    if (entity.attributes.length === 0) {
+                        feedback += `<p class="text-red-500">✖ A entidade <strong>${entity.name}</strong> precisa de atributos.</p>`;
+                        hasAttributeError = true;
+                    } else if (!entity.attributes.some(attr => attr.isPK)) {
+                        feedback += `<p class="text-red-500">✖ A entidade <strong>${entity.name}</strong> precisa de uma Chave Primária (PK).</p>`;
+                        hasAttributeError = true;
+                    }
+                });
+
+                if (!hasAttributeError) {
+                    const uRelEntities = [e1.name, e2.name];
+                    const [sEnt1, sEnt2] = sRel.entities;
+                    const [sCard1, sCard2] = sRel.cards;
+
+                    let uCard1, uCard2;
+                    if(uRelEntities[0] === sEnt1) { [uCard1, uCard2] = [foundRel.cardFrom, foundRel.cardTo]; }
+                    else { [uCard1, uCard2] = [foundRel.cardTo, foundRel.cardFrom]; }
+
+                    if (uCard1 === sCard1 && uCard2 === sCard2 && foundRel.verb.toLowerCase() === sRel.verb) {
+                        feedback += `<p class="text-green-600">✔ Relacionamento <strong>${sEnt1}-${sEnt2}</strong> correto.</p>`;
+                    } else {
+                        feedback += `<p class="text-red-500">✖ Relacionamento <strong>${sEnt1}-${sEnt2}</strong> incorreto. Verifique o verbo e a cardinalidade.</p>`;
+                    }
+                }
+            } else {
+                feedback += `<p class="text-red-500">✖ Faltou o relacionamento entre <strong>${sRel.entities.join(' e ')}</strong>.</p>`;
+            }
+        });
+
+        validationFeedbackContainer.innerHTML = `<div class="bg-gray-50 p-4 rounded-lg">${feedback}</div>`;
+    }
+
+    // --- DRAG & DROP & UTILS---
+    function onDragStart(event) {
+        activeDraggedEntity = event.currentTarget;
+        const rect = activeDraggedEntity.getBoundingClientRect();
+        dragOffsetX = event.clientX - rect.left;
+        dragOffsetY = event.clientY - rect.top;
+        document.addEventListener('mousemove', onDrag);
+        document.addEventListener('mouseup', onDragEnd);
+    }
+
+    function onDrag(event) {
+        if (!activeDraggedEntity) return;
+        const entity = model.entities[activeDraggedEntity.id];
+        const canvasRect = canvas.getBoundingClientRect();
+        entity.x = event.clientX - canvasRect.left - dragOffsetX;
+        entity.y = event.clientY - canvasRect.top - dragOffsetY;
+        render();
+    }
+
+    function onDragEnd() {
+        activeDraggedEntity = null;
+        document.removeEventListener('mousemove', onDrag);
+        document.removeEventListener('mouseup', onDragEnd);
+    }
+    
+    function getEntityCenter(element) {
+        const rect = element.getBoundingClientRect();
+        const canvasRect = canvas.getBoundingClientRect();
+        return {
+            x: rect.left - canvasRect.left + rect.width / 2,
+            y: rect.top - canvasRect.top + rect.height / 2
+        };
+    }
+    
+    function showInitialFeedback() {
+        missionContainer.innerHTML = `
+            <p><strong>SUA MISSÃO:</strong></p>
+            <ol class="list-decimal list-inside text-xs space-y-1 mt-2">
+                <li>Crie a entidade <strong>PRODUTO</strong> com os atributos: <span class="font-mono">id_produto(pk)</span>, <span class="font-mono">nome</span> e <span class="font-mono">preco</span>.</li>
+                <li>Crie a entidade <strong>FORNECEDOR</strong> com os atributos: <span class="font-mono">id_fornecedor(pk)</span> e <span class="font-mono">nome_fantasia</span>.</li>
+                <li>Crie todos os relacionamentos necessários entre as quatro entidades com os verbos e cardinalidades corretas.</li>
+            </ol>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs mt-4">
+                <div class="border-t pt-2">
+                    <p class="font-bold">Legenda dos Atributos:</p>
+                    <ul class="list-disc list-inside">
+                        <li><strong>⚫ (Círculo Preto):</strong> Indica uma Chave Primária (PK).</li>
+                        <li><strong>⚪ (Círculo Branco):</strong> Indica um atributo comum.</li>
+                        <li><strong>Adicionar PK:</strong> Digite o nome do atributo seguido de <span class="font-mono bg-gray-200 px-1 rounded">(pk)</span>.</li>
+                    </ul>
+                </div>
+                <div class="border-t pt-2">
+                    <p class="font-bold">Dicas de Ações:</p>
+                        <ul class="list-disc list-inside">
+                        <li><strong>Ligar Entidades:</strong> Clique em duas entidades para selecioná-las e ativar o botão.</li>
+                        <li><strong>Editar Relação:</strong> Clique em um losango para reabrir o editor.</li>
+                        <li><strong>Remover:</strong> Clique em um losango ou entidade para selecioná-lo(a) e use o botão "Remover".</li>
+                    </ul>
+                </div>
+            </div>`;
+    }
+
+    // --- INICIALIZAÇÃO E EVENTOS ---
+    function init() {
+        model = { entities: {}, relationships: [] };
+        selectedEntities = [];
+        selectedItemId = null;
+        addEntity('CLIENTE', [{ name: 'id_cliente', isPK: true }, { name: 'nome', isPK: false }], 50, 50);
+        addEntity('PEDIDO', [{ name: 'id_pedido', isPK: true }, { name: 'data', isPK: false }], 450, 50);
+        showInitialFeedback();
+        validationFeedbackContainer.innerHTML = '';
+        render();
+    }
+
+    addEntityBtn.addEventListener('click', () => addEntity(null, [], 20, 20));
+    entityNameInput.addEventListener('keydown', e => e.key === 'Enter' && addEntity(null, [], 20, 20));
+    attributeNameInput.addEventListener('keydown', addAttribute);
+    createRelationshipBtn.addEventListener('click', () => {
+        if (selectedEntities.length !== 2) {
+            validationFeedbackContainer.innerHTML = `<div class="bg-yellow-100 border-l-4 border-yellow-500 text-yellow-700 p-4" role="alert">
+                <p class="font-bold">Aviso</p>
+                <p>Você precisa selecionar exatamente duas entidades no diagrama para criar um relacionamento.</p>
+            </div>`;
+            setTimeout(() => {
+                if (validationFeedbackContainer.innerHTML.includes('Aviso')) {
+                     validationFeedbackContainer.innerHTML = '';
+                }
+            }, 5000);
+        } else {
+            openCardinalityModal();
+        }
+    });
+    deleteBtn.addEventListener('click', deleteSelectedItem);
+    validateBtn.addEventListener('click', validateDER);
+    document.getElementById('modal-confirm-btn').addEventListener('click', confirmCardinality);
+    document.getElementById('modal-cancel-btn').addEventListener('click', closeCardinalityModal);
+    clearDiagramBtn.addEventListener('click', init);
+
+    init();
+});
+</script>
+</body>
+</html>
+
